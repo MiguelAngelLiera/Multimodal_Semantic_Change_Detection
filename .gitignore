@@ -205,3 +205,9 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+
+#src
+SECOND/
+data/DFC2020/val/lc/
+data/DFC2020/train/
