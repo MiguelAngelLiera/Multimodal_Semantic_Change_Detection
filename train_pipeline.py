@@ -49,15 +49,14 @@ from utils.metrics import (
 )
 
 from tqdm import tqdm
+from datetime import datetime as dt
+from utils.utils import delete_old
 
 # Añadir raíz del proyecto al path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # CHECKPOINTS
-# ─────────────────────────────────────────────────────────────────────────────
-
 
 def save_checkpoint(model, optimizer, epoch, metric, path, tag=""):
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -71,7 +70,7 @@ def save_checkpoint(model, optimizer, epoch, metric, path, tag=""):
         },
         path,
     )
-    print(f"  [✓] Checkpoint guardado → {path}  (epoch={epoch}, metric={metric:.4f})")
+    print(f" Checkpoint {path}  (epoch={epoch}, metric={metric:.4f})")
 
 
 def load_pretrained_weights(model, path):
@@ -98,9 +97,21 @@ def load_pretrained_weights(model, path):
     return ckpt.get("epoch", 0)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
+
+def inverse_class_frecuency(distr):
+    N = sum(distr.values())
+    C = NUM_CLASSES_DFC2020
+    w = []
+    for c in range(C):
+        d = C * distr.get(c, 0)
+        if d:
+            w.append(N/(d)) 
+        else:
+            w.append(0)
+    return torch.tensor(w, dtype=float, requires_grad=False)
+
+
 # FASE 1: PRETRAIN — DFC2020
-# ─────────────────────────────────────────────────────────────────────────────
 
 
 def pretrain(args, device) -> str:
@@ -116,9 +127,9 @@ def pretrain(args, device) -> str:
     )
     print("=" * 64)
 
-    # ── Datasets ──────────────────────────────────────────────────────────────
+    # Datasets
     train_ds = DFC2020Dataset(
-        args.dfc2020_root, split="train", patch_size=256, augment=True
+        args.dfc2020_root, split="val", patch_size=256, augment=True
     )
     val_ds = DFC2020Dataset(
         args.dfc2020_root, split="val", patch_size=256, augment=False
@@ -140,7 +151,7 @@ def pretrain(args, device) -> str:
         pin_memory=True,
     )
 
-    # ── Modelo ────────────────────────────────────────────────────────────────
+    # Modelo
     model = MSCDNet(
         num_classes_pretrain=NUM_CLASSES_DFC2020,
         num_classes_finetune=NUM_CLASSES_SECOND,
@@ -149,23 +160,27 @@ def pretrain(args, device) -> str:
         mode="pretrain",
     ).to(device)
 
-    # ── Optimizador / Scheduler ───────────────────────────────────────────────
+    # Optimizador / Scheduler
     optimizer = SGD(
         model.parameters(), lr=args.pretrain_lr, momentum=0.9, weight_decay=5e-4
     )
     scheduler = StepLR(optimizer, step_size=2, gamma=0.9)  # paper: decay 10% / 2 epochs
 
     # ── Loss y Métricas ───────────────────────────────────────────────────────
-    criterion = PretrainLoss(num_classes=NUM_CLASSES_DFC2020).to(device)
+
+    criterion = PretrainLoss(num_classes=NUM_CLASSES_DFC2020, weight=inverse_class_frecuency(args.class_distr)).to(device)
     train_seg_m = SegmentationMetrics(NUM_CLASSES_DFC2020)
     val_seg_m = SegmentationMetrics(NUM_CLASSES_DFC2020)
 
     best_miou = 0.0
     best_path = os.path.join(args.output_dir, "pretrain_best.pth")
 
+    loss_per_batches = []
+    loss_per_epoch = []
+    miou_per_epoch = []
+
     # ── Loop ──────────────────────────────────────────────────────────────────
     for epoch in tqdm(range(1, args.pretrain_epochs + 1)):
-
         # --- Train ---
         model.train()
         train_seg_m.reset()
@@ -188,15 +203,20 @@ def pretrain(args, device) -> str:
             train_seg_m.update(outputs["seg"].argmax(1).cpu(), label.cpu())
 
             if (step + 1) % 100 == 0:
+                loss_per_100_batches = epoch_loss/(step+1)
                 print(
                     f"  [{epoch}/{args.pretrain_epochs}] "
                     f"step {step+1}/{len(train_loader)}  "
-                    f"loss={epoch_loss/(step+1):.4f}  "
+                    f"loss={loss_per_100_batches:.4f}  "
                     f"({time.time()-t0:.0f}s)"
                 )
+                loss_per_batches.append(loss_per_100_batches)
+
 
         scheduler.step()
         train_miou = train_seg_m.compute_miou()
+        miou_per_epoch.append(train_miou)
+        loss_per_epoch.append(epoch_loss/len(train_loader))
 
         # --- Validation ---
         # model.eval()
@@ -228,14 +248,17 @@ def pretrain(args, device) -> str:
             save_checkpoint(
                 model, optimizer, epoch, train_miou, best_path, tag="pretrain"
             )
+    losses = {
+        "miou": miou_per_epoch, 
+        "batches": loss_per_batches,
+        "epoch": loss_per_epoch
+    }
 
     print(f"\n Pretrain completo. Mejor mIoU val: {best_miou:.4f}")
-    return best_path
+    return best_path, losses
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # FASE 2: FINE-TUNING — SECOND
-# ─────────────────────────────────────────────────────────────────────────────
 
 
 def finetune(args, pretrain_ckpt: str, device) -> str:
@@ -440,76 +463,103 @@ def finetune(args, pretrain_ckpt: str, device) -> str:
     return best_path
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 # ARGUMENTOS
-# ─────────────────────────────────────────────────────────────────────────────
 
 
-def parse_args():
-    p = argparse.ArgumentParser(
-        description="MSCD-Net: DFC2020 pretrain → SECOND fine-tuning"
-    )
-    # Rutas
-    p.add_argument("--dfc2020_root", type=str, required=True)
-    p.add_argument("--second_root", type=str, required=True)
-    p.add_argument("--output_dir", type=str, default="./checkpoints")
+def parse_args(**kwargs):
+    if kwargs:
+        return Args(**kwargs)
+    else:
+        p = argparse.ArgumentParser(
+            description="MSCD-Net: DFC2020 pretrain -> SECOND fine-tuning"
+        )
+        # Rutas
+        p.add_argument("--dfc2020_root", type=str, required=True)
+        p.add_argument("--second_root", type=str, required=True)
+        p.add_argument("--output_dir", type=str, default=f"./checkpoints/entrenamiento_{str(dt.now())[0:19]}/")
 
-    # Hiperparámetros
-    p.add_argument("--batch_size", type=int, default=2)
-    p.add_argument("--pretrain_epochs", type=int, default=20)
-    p.add_argument("--finetune_epochs", type=int, default=40)
-    p.add_argument("--pretrain_lr", type=float, default=0.1)
-    p.add_argument("--finetune_lr", type=float, default=0.01)
+        # Hiperparámetros
+        p.add_argument("--batch_size", type=int, default=2)
+        p.add_argument("--pretrain_epochs", type=int, default=20)
+        p.add_argument("--finetune_epochs", type=int, default=40)
+        p.add_argument("--pretrain_lr", type=float, default=0.1)
+        p.add_argument("--finetune_lr", type=float, default=0.01)
 
-    # Saltar pretrain
-    p.add_argument("--skip_pretrain", action="store_true")
-    p.add_argument(
-        "--pretrain_ckpt",
-        type=str,
-        default=None,
-        help="Checkpoint de pretrain (obligatorio si --skip_pretrain)",
-    )
+        # Saltar pretrain
+        p.add_argument("--skip_pretrain", action="store_true")
+        p.add_argument(
+            "--pretrain_ckpt",
+            type=str,
+            default=None,
+            help="Checkpoint de pretrain (obligatorio si --skip_pretrain)",
+        )
 
-    # Hardware
-    p.add_argument("--gpu", type=int, default=0)
-    return p.parse_args()
+        # Hardware
+        p.add_argument("--gpu", type=int, default=0)
 
-
-# ─────────────────────────────────────────────────────────────────────────────
-# MAIN
-# ─────────────────────────────────────────────────────────────────────────────
+        # carpetas
+        p.add_argument("--_delete_old", type=int, default=0)
+        return p.parse_args()
 
 
-def main():
-    args = parse_args()
+class Args:
+
+    def __init__(self, gpu, _delete_old, output_dir, dfc2020_root, class_distr, batch_size, pretrain_epochs, finetune_epochs, pretrain_lr, finetune_lr):
+        self.gpu = gpu
+        self._delete_old = _delete_old
+        self.output_dir = output_dir
+        self.dfc2020_root = dfc2020_root
+        self.class_distr = class_distr
+
+        self.batch_size = batch_size
+        self.pretrain_epochs = pretrain_epochs
+        self.finetune_epochs = finetune_epochs
+        self.pretrain_lr = pretrain_lr
+        self.finetune_lr = finetune_lr
+
+def main(**kwargs):
+    args = parse_args(**kwargs)
     device = torch.device(f"cuda:{args.gpu}" if torch.cuda.is_available() else "cpu")
+    checkpoints = "./checkpoints"
+
+    if args._delete_old:
+        delete_old(checkpoints)
+
     os.makedirs(args.output_dir, exist_ok=True)
 
     print(f"\n{'='*64}")
     print("  MSCD-Net Pipeline")
     print(f"  Dispositivo  : {device}")
     print(f"  DFC2020 root : {args.dfc2020_root}")
-    print(f"  SECOND root  : {args.second_root}")
+    # print(f"  SECOND root  : {args.second_root}")
     print(f"  Output dir   : {args.output_dir}")
     print(f"{'='*64}")
 
-    # ── Fase 1 ────────────────────────────────────────────────────────────────
+    # Fase 1
     # if args.skip_pretrain:
     #     if not args.pretrain_ckpt:
     #         raise ValueError("Debes pasar --pretrain_ckpt si usas --skip_pretrain")
     #     pretrain_path = args.pretrain_ckpt
     #     print(f"\n  [skip] Usando checkpoint de pretrain: {pretrain_path}")
     # else:
-    pretrain_path = pretrain(args, device)
+    pretrain_path, losses = pretrain(args, device)
 
-    # ── Fase 2 ────────────────────────────────────────────────────────────────
-    #final_path = finetune(args, pretrain_path, device)
+    # Fase 2
+    # final_path = finetune(args, pretrain_path, device)
 
     print(f"\n{'='*64}")
     print("  Pipeline completo.")
-    #print(f"  Modelo final: {final_path}")
+    # print(f"  Modelo final: {final_path}")
     print(f"{'='*64}\n")
 
+    return pretrain_path, losses
 
-if __name__ == "__main__":
-    main()
+
+# if __name__ == "__main__":
+#     _kwargs = {
+#         "gpu": 0,
+#         "_delete_old": 1,
+#         "output_dir": f"./checkpoints/entrenamiento_{str(dt.now())[0:19]}/",
+#         "dfc2020_root": "data/DFC2020"
+#     }
+#     main(**_kwargs)

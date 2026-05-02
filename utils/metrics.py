@@ -23,7 +23,6 @@ IGNORE_INDEX = 255
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-
 class SegmentationMetrics:
     """
     mIoU (Mean Intersection over Union) y Coeficiente Kappa para segmentación semántica.
@@ -87,13 +86,13 @@ class SegmentationMetrics:
         Returns:
             float: _description_
         """
-        #suma todos los resultados, es decir, el numero de predicciones totales
+        # suma todos los resultados, es decir, el numero de predicciones totales
         n = self.cm.sum()
         if n == 0:
             return 0.0
-        #las que estan en la diagonal, es decir, los aciertos, los suma y los divide entre el total
+        # las que estan en la diagonal, es decir, los aciertos, los suma y los divide entre el total
         oa = np.diag(self.cm).sum() / n
-        # axis 1 filas, axis two columnas 
+        # axis 1 filas, axis two columnas
         pe = (self.cm.sum(axis=1) * self.cm.sum(axis=0)).sum() / (n**2)
         return float((oa - pe) / (1.0 - pe + 1e-8))
 

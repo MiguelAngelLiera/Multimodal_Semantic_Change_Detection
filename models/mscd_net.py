@@ -85,8 +85,10 @@ class Encoder(nn.Module):
 
     def __init__(self, in_channels: int = 3, pretrained: bool = True):
         super().__init__()
-        weights = models.ResNet34_Weights.IMAGENET1K_V1 if pretrained else None
-        resnet = models.resnet34(weights=weights)
+        #por problemas con el certificado se comenta
+        #weights = models.ResNet34_Weights.IMAGENET1K_V1 if pretrained else None
+        #resnet = models.resnet34(weights=weights)
+        resnet = models.resnet34()
 
         if in_channels != 3:
             # Reemplazar conv1 para canales distintos a 3 (ej. SAR con 2 canales)
@@ -117,16 +119,16 @@ class Encoder(nn.Module):
 
 class CrossAttentionBlock(nn.Module):
     """
-    It should be noted that the attention mechanism in CAB
-is not a vanilla cross-attention. In the CAB, the query Q and
-key K come from the same modality, whereas the value V
-comes from another modality. 
+        It should be noted that the attention mechanism in CAB
+    is not a vanilla cross-attention. In the CAB, the query Q and
+    key K come from the same modality, whereas the value V
+    comes from another modality.
 
-    Cross-Attention asimétrico del paper:
-        Q, K  ←  modalidad A  (correlación propia)
-        V     ←  modalidad B  (información a recuperar)
-    → Recupera info de B basándose en correlación interna de A.
-    (Distinto a la vanilla cross-attention donde Q viene de A y K,V de B.)
+        Cross-Attention asimétrico del paper:
+            Q, K  ←  modalidad A  (correlación propia)
+            V     ←  modalidad B  (información a recuperar)
+        → Recupera info de B basándose en correlación interna de A.
+        (Distinto a la vanilla cross-attention donde Q viene de A y K,V de B.)
     """
 
     def __init__(self, channels: int, num_heads: int = 8):

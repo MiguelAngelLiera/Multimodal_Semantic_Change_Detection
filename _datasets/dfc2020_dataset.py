@@ -156,8 +156,8 @@ class DFC2020Dataset(Dataset):
 
         # Normalización log (dB)
         # de momento la omitimos para pruebas
-        #sar = np.clip(sar, 1e-6, None)
-        #sar = 10.0 * np.log10(sar)
+        # sar = np.clip(sar, 1e-6, None)
+        # sar = 10.0 * np.log10(sar)
 
         # Estandarización
         sar = (sar - SAR_MEAN_DB[:, None, None]) / SAR_STD_DB[:, None, None]
@@ -179,7 +179,7 @@ class DFC2020Dataset(Dataset):
             rgb = rgb.astype(np.float32)  # [3, H, W]
 
         # Escalar reflectancia Sentinel-2 a [0, 1]
-        #rgb = np.clip(rgb / 10000.0, 0.0, 1.0)
+        # rgb = np.clip(rgb / 10000.0, 0.0, 1.0)
         rgb = np.clip(rgb / 3000.0, 0.0, 1.0)
 
         # Normalización ImageNet
