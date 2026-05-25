@@ -42,21 +42,49 @@ import torch.nn.functional as F
 
 # ── Definición de clases ─────────────────────────────────────────────────────
 
+# DFC2020_LABELS = {
+#     0: "No Data",  # ignorado
+#     1: "Forest",
+#     2: "Shrubland",
+#     3: "Savanna",
+#     4: "Grassland",
+#     5: "Wetlands",
+#     6: "Croplands",
+#     7: "Urban/Built-up",
+#     8: "Snow/Ice",
+#     9: "Barren",
+#     10: "Water",
+# }
+
 DFC2020_LABELS = {
-    0: "No Data",  # ignorado
-    1: "Forest",
-    2: "Shrubland",
-    3: "Savanna",
-    4: "Grassland",
-    5: "Wetlands",
-    6: "Croplands",
-    7: "Urban/Built-up",
-    8: "Snow/Ice",
-    9: "Barren",
-    10: "Water",
+    0: "Forest",
+    1: "Shrubland",
+    #3: "Savanna",
+    2: "Grassland",
+    3: "Wetlands",
+    4: "Croplands",
+    5: "Urban/Built-up",
+    #8: "Snow/Ice",
+    6: "Barren",
+    7: "Water"
 }
 
-NUM_CLASSES_DFC2020 = 10  # clases válidas (1–10), re-indexadas a 0–9
+class_colors = {
+    #"No Data": "#FFFFFF",           # Blanco (no visible en la barra)
+    "Forest": "#0E5D0E",            # Verde oscuro
+    "Shrubland": "#7B3F1B",         # Café / Marrón
+    #"Savanna": "#F0E68C",           # (No aparece en tu barra, puse un Khaki estándar)
+    "Grassland": "#A2D149",         # Verde claro / Lima
+    "Wetlands": "#4EDCCB",          # Turquesa / Cian
+    "Croplands": "#FF6F52",         # Salmón / Naranja suave
+    "Urban/Built-up": "#D3D3D3",    # Rojo
+    #"Snow/Ice": "#F0F8FF",          # (No aparece, puse un blanco azulado)
+    "Barren": "#F0E68C",            # Gris claro
+    "Water": "#4169E1"              # Azul real
+}
+
+#NUM_CLASSES_DFC2020 = 10  # clases válidas (1–10), re-indexadas a 0–9
+NUM_CLASSES_DFC2020 = 8  # clases válidas (1–10) eliminando savanna/ice, re-indexadas a 0–7
 IGNORE_INDEX = 255  # valor que CrossEntropyLoss ignora
 
 # Estadísticas de normalización SAR (Sentinel-1 en escala lineal, dB típicos)
@@ -66,6 +94,8 @@ SAR_STD_DB = np.array([5.0, 5.0], dtype=np.float32)
 # Estadísticas ImageNet para encoder óptico pre-entrenado en ImageNet
 RGB_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 RGB_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+
+SCENES = ["BandarAnzali", "BlackForest", "MexicoCity", "CapeTown", "Chabarovsk", "KippaRing", "Mumbai"]
 
 
 # ── Dataset ──────────────────────────────────────────────────────────────────
@@ -91,26 +121,39 @@ class DFC2020Dataset(Dataset):
         split: str = "train",
         patch_size: int = 256,
         augment: bool = True,
+        train_list: list = None,
+        re_mapping_labels: list = None
     ):
         self.root = root
         self.split = split
         self.patch_size = patch_size
         self.augment = augment and (split == "train")
+        self.sar_dir = []
+        self.rgb_dir = []
+        self.gt_dir = []
+        self.train_list = train_list
+        self.re_mapping_labels =re_mapping_labels
 
-        self.sar_dir = os.path.join(root, split, "SAR")
-        self.rgb_dir = os.path.join(root, split, "RGB")
-        self.gt_dir = os.path.join(root, split, "gt")
+        if not train_list:
+            self.sar_dir.append(os.path.join(root, split, "SAR"))
+            self.rgb_dir.append(os.path.join(root, split, "RGB"))
+            self.gt_dir.append(os.path.join(root, split, "gt"))
+        else:
+            for scene in train_list:
+                self.sar_dir.append(os.path.join(root, scene, "SAR"))
+                self.rgb_dir.append(os.path.join(root, scene, "RGB"))
+                self.gt_dir.append(os.path.join(root, scene, "gt"))
 
         self._check_dirs()
 
         # Lista de archivos SAR como referencia (los otros deben coincidir por nombre)
-        self.file_list = sorted(
-            [
-                f
-                for f in os.listdir(self.sar_dir)
-                if f.lower().endswith((".tif", ".tiff"))
-            ]
-        )
+        file_list = []
+        for sar_dir in self.sar_dir:
+            for f in os.listdir(sar_dir):
+                if f.lower().endswith((".tif", ".tiff")):
+                    file_list.append(f)
+        self.file_list = sorted(file_list)
+        print(f"file_list[0] = {file_list[0]}")
 
         if len(self.file_list) == 0:
             raise RuntimeError(
@@ -126,12 +169,13 @@ class DFC2020Dataset(Dataset):
     # ── Helpers privados ─────────────────────────────────────────────────────
 
     def _check_dirs(self):
-        for d in [self.sar_dir, self.rgb_dir, self.gt_dir]:
-            if not os.path.isdir(d):
-                raise FileNotFoundError(
-                    f"Directorio no encontrado: {d}\n"
-                    "Verifica la estructura: root/split/SAR|RGB|gt/"
-                )
+        for s_list in [self.sar_dir, self.rgb_dir, self.gt_dir]:
+            for d in s_list:
+                if not os.path.isdir(d):
+                    raise FileNotFoundError(
+                        f"Directorio no encontrado: {d}\n"
+                        "Verifica la estructura: root/split/SAR|RGB|gt/"
+                    )
 
     def _load_sar(self, path: str) -> torch.Tensor:
         """
@@ -156,8 +200,8 @@ class DFC2020Dataset(Dataset):
 
         # Normalización log (dB)
         # de momento la omitimos para pruebas
-        #sar = np.clip(sar, 1e-6, None)
-        #sar = 10.0 * np.log10(sar)
+        # sar = np.clip(sar, 1e-6, None)
+        # sar = 10.0 * np.log10(sar)
 
         # Estandarización
         sar = (sar - SAR_MEAN_DB[:, None, None]) / SAR_STD_DB[:, None, None]
@@ -179,7 +223,7 @@ class DFC2020Dataset(Dataset):
             rgb = rgb.astype(np.float32)  # [3, H, W]
 
         # Escalar reflectancia Sentinel-2 a [0, 1]
-        #rgb = np.clip(rgb / 10000.0, 0.0, 1.0)
+        # rgb = np.clip(rgb / 10000.0, 0.0, 1.0)
         rgb = np.clip(rgb / 3000.0, 0.0, 1.0)
 
         # Normalización ImageNet
@@ -267,6 +311,18 @@ class DFC2020Dataset(Dataset):
         if k > 0:
             tensors = tuple(torch.rot90(t, k=k, dims=[-2, -1]) for t in tensors)
         return tensors
+    
+    def aux_load(self, filename, split= None):
+        if not split:
+            scene = filename.split("_")[2]
+        else:
+            scene = split
+
+        sar =self._load_sar(os.path.join(self.root, scene, "SAR", filename))
+        rgb =self._load_rgb(os.path.join(self.root, scene, "RGB", filename))
+        label = self._load_label(os.path.join(self.root, scene, "gt", filename))
+        
+        return sar, rgb, label
 
     # ── Interfaz Dataset ─────────────────────────────────────────────────────
 
@@ -276,9 +332,14 @@ class DFC2020Dataset(Dataset):
     def __getitem__(self, idx: int) -> dict:
         fname = self.file_list[idx]
 
-        sar = self._load_sar(os.path.join(self.sar_dir, fname))
-        rgb = self._load_rgb(os.path.join(self.rgb_dir, fname))
-        label = self._load_label(os.path.join(self.gt_dir, fname))
+        if self.train_list:
+            sar, rgb, label = self.aux_load(fname)
+        else:
+            sar, rgb, label = self.aux_load(fname, self.split)
+        
+        if self.re_mapping_labels:
+            for original, re_map in self.re_mapping_labels.items():
+                label[label == original] = re_map
 
         # Crop aleatorio al patch_size
         sar, rgb, label = self._random_crop(sar, rgb, label)
@@ -290,6 +351,6 @@ class DFC2020Dataset(Dataset):
         return {
             "sar": sar.float(),  # [2, H, W]  —  SAR Sentinel-1
             "rgb": rgb.float(),  # [3, H, W]  —  Óptico Sentinel-2
-            "label": label.long(),  # [H, W]     —  Etiqueta semántica (0–9, 255=ignorar)
+            "label": label.long(),  # [H, W]     —  Etiqueta semántica (0–7, 255=ignorar)
             "fname": fname,
         }

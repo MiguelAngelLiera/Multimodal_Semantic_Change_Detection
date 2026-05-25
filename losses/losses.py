@@ -26,9 +26,12 @@ class PretrainLoss(nn.Module):
     La clase 0 del DFC2020 (No Data) ya fue mapeada a 255 en el dataset.
     """
 
-    def __init__(self, num_classes: int = 10, ignore_index: int = IGNORE_INDEX):
+    def __init__(self, num_classes: int = 10, ignore_index: int = IGNORE_INDEX, weight = None):
         super().__init__()
-        self.ce = nn.CrossEntropyLoss(ignore_index=ignore_index)
+        print(f" Pesos por clase: {weight}")
+        if weight is not None:
+            weight = weight.float()
+        self.ce = nn.CrossEntropyLoss(ignore_index=ignore_index, weight=weight)
         self.num_classes = num_classes
 
     def forward(self, outputs: dict, batch: dict):
