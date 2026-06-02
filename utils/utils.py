@@ -2,10 +2,13 @@ import os
 import shutil
 import numpy as np
 import matplotlib.pyplot as plt
-from matplotlib.colors import ListedColormap
-from _datasets.dfc2020_dataset import DFC2020Dataset, class_colors, DFC2020_LABELS
+from matplotlib.colors import ListedColormap, BoundaryNorm
+from _datasets.dfc2020_dataset import class_colors
+from numpy.typing import ArrayLike
 
 cmap = ListedColormap(class_colors.values())
+bounds = np.arange(len(class_colors) + 1)  # [0, 1, 2, 3, 4, 5, 6, 7, 8]
+norm = BoundaryNorm(bounds, cmap.N)
 
 def delete_old(folder_path: str, all=False):
     """Delete old results of a folder.
@@ -21,9 +24,6 @@ def delete_old(folder_path: str, all=False):
         else:
             shutil.rmtree(file_path)
 
-
-
-
 # Estadísticas de normalización SAR (Sentinel-1 en escala lineal, dB típicos)
 SAR_MEAN_DB = np.array([-12.0, -19.0], dtype=np.float32)  # VV, VH
 SAR_STD_DB = np.array([5.0, 5.0], dtype=np.float32)
@@ -32,11 +32,13 @@ SAR_STD_DB = np.array([5.0, 5.0], dtype=np.float32)
 RGB_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 RGB_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
-def visualizar_sen12ms(s1_patch, s2_patch, lc_patch):
-    """
-    s1_patch: (2, 256, 256)
-    s2_patch: (13, 256, 256)
-    lc_patch: (4, 256, 256)
+def visualizar_sen12ms(s1_patch: ArrayLike, s2_patch: ArrayLike, lc_patch: ArrayLike) -> None:
+    """Create graph to visualize patches
+
+    Args:
+        s1_patch (ArrayLike): (2, 256, 256)
+        s2_patch (ArrayLike): (13, 256, 256)
+        lc_patch (ArrayLike): (4, 256, 256)
     """
     s1_patch = s1_patch.numpy()
     s2_patch = s2_patch.numpy()
@@ -45,13 +47,9 @@ def visualizar_sen12ms(s1_patch, s2_patch, lc_patch):
     fig, axs = plt.subplots(1, 3, figsize=(18, 6))
 
     # 1. Visualizar Sentinel-1 (Radar) - Falso color VV, VH, Ratio
-    # S1 en el paper suele venir en rango de approx -25 a 0
 
     # desnormalizacion
     s1_patch = (s1_patch*SAR_STD_DB[:, None, None]) + SAR_MEAN_DB[:, None, None]
-    #sar = 10.0 * np.log10(sar)
-    #s1_patch = 10**(s1_patch / 10.0)
-    #s1_patch = 10**(s1_patch)
     vv = s1_patch[0]
     vh = s1_patch[1]
     s1_rgb = np.stack([vv, vh, vv-vh], axis=-1) 
@@ -61,7 +59,6 @@ def visualizar_sen12ms(s1_patch, s2_patch, lc_patch):
 
     # 2. Visualizar Sentinel-2 (Óptico RGB)
     # Bandas 4, 3, 2 están en los índices 3, 2, 1
-    #s2_rgb = s2_patch[[3, 2, 1], :, :].transpose(1, 2, 0)
     s2_patch = (s2_patch*RGB_STD[:, None, None]) + RGB_MEAN[:, None, None]
     s2_rgb = s2_patch.transpose(1, 2, 0)
     # El paper usa valores de reflectancia. 3000 es un buen divisor para brillo
@@ -71,7 +68,7 @@ def visualizar_sen12ms(s1_patch, s2_patch, lc_patch):
 
     # 3. Visualizar Land Cover (MODIS IGBP)
     # Usamos la primera capa que es el esquema IGBP
-    axs[2].imshow(lc_patch, cmap='tab20')
-    axs[2].set_title("MODIS Land Cover (IGBP)")
+    axs[2].imshow(lc_patch, cmap=cmap, norm=norm)
+    axs[2].set_title("Etiqueta (Uso de suelo)")
 
     plt.show()

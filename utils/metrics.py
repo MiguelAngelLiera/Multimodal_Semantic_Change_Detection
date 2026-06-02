@@ -53,6 +53,11 @@ class SegmentationMetrics:
         # los convierte a un vector unidimensional
         p, t = p[mask], t[mask]
 
+        self.tp += int(((p == 1) & (t == 1)).sum())
+        self.fp += int(((p == 1) & (t == 0)).sum())
+        self.tn += int(((p == 0) & (t == 0)).sum())
+        self.fn += int(((p == 0) & (t == 1)).sum())
+
         # Acumular matriz de confusión
         valid_mask = (
             (p >= 0) & (p < self.num_classes) & (t >= 0) & (t < self.num_classes)
@@ -78,6 +83,11 @@ class SegmentationMetrics:
             if d > 0:
                 iou.append(tp / d)
         return float(np.mean(iou)) if iou else 0.0
+    
+    def compute_bmiou(self) -> float:
+        iou_c = self.tp / (self.tp + self.fp + self.fn + 1e-8)
+        iou_nc = self.tn / (self.tn + self.fp + self.fn + 1e-8)
+        return float((iou_c + iou_nc) / 2.0)
 
     def compute_kappa(self) -> float:
         """Mide el grado de similitud entre las predicciones y los targets, a más alto,

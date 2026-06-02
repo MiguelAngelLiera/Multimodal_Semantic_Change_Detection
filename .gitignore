@@ -212,3 +212,6 @@ SECOND/
 data/DFC2020/val/lc/
 data/DFC2020/train/
 checkpoints/mlflow_runs/
+*.pth
+*.png
+*.db

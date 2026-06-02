@@ -398,10 +398,10 @@ class MSCDNet(nn.Module):
         # encoder_x: SAR en pretrain / imagen T1 en finetune
         self.encoder_x = Encoder(
             in_channels=sar_channels if mode == "pretrain" else rgb_channels,
-            pretrained=True,
+            pretrained=False,
         )
         # encoder_y: óptico en pretrain / imagen T2 en finetune
-        self.encoder_y = Encoder(in_channels=rgb_channels, pretrained=True)
+        self.encoder_y = Encoder(in_channels=rgb_channels, pretrained=False)
 
         # ── MFB ──────────────────────────────────────────────────────────────
         self.mfb = MultimodalFusionBlock(ch2=128, ch3=256, ch4=512, out_ch=256)

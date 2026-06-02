@@ -70,16 +70,13 @@ DFC2020_LABELS = {
 }
 
 class_colors = {
-    #"No Data": "#FFFFFF",           # Blanco (no visible en la barra)
     "Forest": "#0E5D0E",            # Verde oscuro
     "Shrubland": "#7B3F1B",         # Café / Marrón
-    #"Savanna": "#F0E68C",           # (No aparece en tu barra, puse un Khaki estándar)
     "Grassland": "#A2D149",         # Verde claro / Lima
     "Wetlands": "#4EDCCB",          # Turquesa / Cian
     "Croplands": "#FF6F52",         # Salmón / Naranja suave
-    "Urban/Built-up": "#D3D3D3",    # Rojo
-    #"Snow/Ice": "#F0F8FF",          # (No aparece, puse un blanco azulado)
-    "Barren": "#F0E68C",            # Gris claro
+    "Urban/Built-up": "#D3D3D3",    # gris
+    "Barren": "#F0E68C",            # amarillo
     "Water": "#4169E1"              # Azul real
 }
 

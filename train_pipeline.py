@@ -120,6 +120,7 @@ mlflow.set_tracking_uri("file:./checkpoints/mlflow_runs")
 def cross_validation(**kwargs):
     args = parse_args(**kwargs)
     device = torch.device(f"cuda:{args.gpu}" if torch.cuda.is_available() else "cpu")
+    print(f"-----> DEVICE: {device}")
     checkpoints = "./checkpoints"
 
     if args._delete_old:
