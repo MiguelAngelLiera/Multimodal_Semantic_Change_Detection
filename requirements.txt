@@ -1,0 +1,26 @@
+# Dependencias directas del proyecto (pip instala automáticamente las transitivas).
+# PyTorch con CUDA en Windows: instalar torch/torchvision con el index de
+# https://pytorch.org/get-started/locally/ (p.ej. --index-url https://download.pytorch.org/whl/cu128)
+
+# Deep learning
+torch==2.11.0
+torchvision==0.26.0
+
+# Datos e imágenes
+numpy==2.4.4
+rasterio==1.5.0
+pillow==12.2.0
+
+# Entrenamiento, métricas y seguimiento
+tqdm==4.67.3
+mlflow>=3.0
+scikit-learn==1.8.0
+
+# Visualización y análisis (notebooks)
+matplotlib==3.10.8
+pandas==3.0.2
+Jinja2==3.1.6
+
+# Notebooks (Jupyter / VS Code)
+ipykernel==7.2.0
+typing_extensions>=4.12

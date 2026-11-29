@@ -213,3 +213,6 @@ checkpoints/
 *.pth
 *.png
 *.db
+
+mlruns/
+.vscode/

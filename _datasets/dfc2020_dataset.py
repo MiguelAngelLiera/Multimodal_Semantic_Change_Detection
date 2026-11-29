@@ -1,5 +1,5 @@
 """
-DFC2020 Dataset — training for multimodal semantic segmentation:
+DFC2020 Dataset - training for multimodal semantic segmentation:
 Data Fusion Contest 2020 (IEEE GRSS).
 
 Modalities:
@@ -50,7 +50,7 @@ class_colors = {
 }
 
 NUM_CLASSES_DFC2020 = (
-    8  # clases válidas (1–10) eliminando savanna/ice, re-indexadas a 0–7
+    8  # clases válidas (1-10) eliminando savanna/ice, re-indexadas a 0-7
 )
 IGNORE_INDEX = 255  # valor que CrossEntropyLoss ignora
 
@@ -89,8 +89,8 @@ class DFC2020Dataset(Dataset):
         split: str = "train",
         patch_size: int = 256,
         augment: bool = True,
-        train_list: list = None,
-        re_mapping_labels: list = None,
+        train_list: list | None = None,
+        re_mapping_labels: list | None = None,
         visualize: bool = False,
     ):
         self.root = root
@@ -103,6 +103,17 @@ class DFC2020Dataset(Dataset):
         self.train_list = train_list
         self.re_mapping_labels = re_mapping_labels
         self.visualize = visualize
+
+        # LUT para re-mapear etiquetas en una sola operación. Las clases que no
+        # aparecen en `re_mapping_labels` (Savanna=2, Snow/Ice=7) pasan a 255
+        # (ignorar). Antes se re-mapeaba con un ciclo in-place, lo que dejaba
+        # Savanna fusionada con Grassland (2) y Snow/Ice con Water (7).
+        self._lut = None
+        if re_mapping_labels:
+            lut = torch.full((256,), IGNORE_INDEX, dtype=torch.long)
+            for original, re_map in re_mapping_labels.items():
+                lut[original] = re_map
+            self._lut = lut
 
         if not train_list:
             self.sar_dir.append(os.path.join(root, split, "SAR"))
@@ -127,7 +138,7 @@ class DFC2020Dataset(Dataset):
         if len(self.file_list) == 0:
             raise RuntimeError(
                 f"No se encontraron archivos .tif en {self.sar_dir}. "
-                "Verifica la estructura del directorio."
+                "r la estructura del directorio."
             )
 
         print(
@@ -141,7 +152,7 @@ class DFC2020Dataset(Dataset):
                 if not os.path.isdir(d):
                     raise FileNotFoundError(
                         f"Directorio no encontrado: {d}\n"
-                        "Verifica la estructura: root/split/SAR|RGB|gt/"
+                        "Verificar la estructura: root/split/SAR|RGB|gt/"
                     )
 
     def _load_sar(self, path: str, norm=True) -> torch.Tensor:
@@ -198,11 +209,11 @@ class DFC2020Dataset(Dataset):
     def _load_label(self, path: str) -> torch.Tensor:
         """
         Reads and loads semantic label
-        Returns a tensor int64 [H, W] with 0-7 values y 255 (ignorar).
+        Returns a tensor int64 [H, W] with 0-7 values and 255 (ignore).
 
         Mapping:
             0         -> 255  (No Data, ignore)
-            1 … 10    -> 0 … 9  (re-indexed)
+            1 ... 10    -> 0 ... 9  (re-indexed)
         """
         import rasterio
 
@@ -212,7 +223,7 @@ class DFC2020Dataset(Dataset):
         # Clase 0 (No Data) -> ignorar
         out = np.full_like(label, IGNORE_INDEX)
         valid = (label >= 1) & (label <= 10)
-        out[valid] = label[valid] - 1  # 1…10 -> 0…9
+        out[valid] = label[valid] - 1  # 1...10 -> 0...9
 
         return torch.from_numpy(out)  # [H, W]
 
@@ -295,6 +306,23 @@ class DFC2020Dataset(Dataset):
 
         return sar, rgb, label
 
+    def class_distribution(self) -> dict:
+        """
+        Counts pixels per class reading ONLY the labels (no SAR/RGB and no
+        augmentation). Much faster than iterating over the whole DataLoader.
+        """
+        counts = torch.zeros(256, dtype=torch.long)
+        for fname in self.file_list:
+            scene = fname.split("_")[2] if self.train_list else self.split
+            path = os.path.join(self.root, scene, "gt", fname)
+            label = self._load_label(path)
+            if self._lut is not None:
+                label = self._lut[label.clamp(0, 255)]
+            counts += torch.bincount(label.flatten(), minlength=256)
+        return {
+            c: int(n) for c, n in enumerate(counts.tolist()) if n and c != IGNORE_INDEX
+        }
+
     # Interfaz Dataset
 
     def __len__(self) -> int:
@@ -308,9 +336,8 @@ class DFC2020Dataset(Dataset):
         else:
             sar, rgb, label = self.aux_load(fname, self.split)
 
-        if self.re_mapping_labels:
-            for original, re_map in self.re_mapping_labels.items():
-                label[label == original] = re_map
+        if self._lut is not None:
+            label = self._lut[label.clamp(0, 255)]
 
         # Crop aleatorio al patch_size
         sar, rgb, label = self._random_crop(sar, rgb, label)
@@ -320,8 +347,8 @@ class DFC2020Dataset(Dataset):
             sar, rgb, label = self._apply_augmentation(sar, rgb, label)
 
         return {
-            "sar": sar.float(),  # [2, H, W]  —  SAR Sentinel-1
-            "rgb": rgb.float(),  # [3, H, W]  —  Óptico Sentinel-2
-            "label": label.long(),  # [H, W]     —  Etiqueta semántica (0–7, 255=ignorar)
+            "sar": sar.float(),  # [2, H, W]  -  SAR Sentinel-1
+            "rgb": rgb.float(),  # [3, H, W]  -  Óptico Sentinel-2
+            "label": label.long(),  # [H, W]     -  Etiqueta semántica (0-7, 255=ignorar)
             "fname": fname,
         }

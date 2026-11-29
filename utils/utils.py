@@ -51,7 +51,7 @@ def visualizar_sen12ms(
     s2_patch = s2_patch.numpy()
     if type(lc_patch) != np.ndarray:
         lc_patch = lc_patch.numpy()
-    fig, axs = plt.subplots(1, 3, figsize=(18, 6))
+    _, axs = plt.subplots(1, 3, figsize=(18, 6))
 
     # 1. Visualizar Sentinel-1 (Radar) - Falso color VV, VH, Ratio
 
